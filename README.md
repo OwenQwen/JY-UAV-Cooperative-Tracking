@@ -4,6 +4,14 @@
 
 > **安全声明**：本仓库是比赛研发代码，不是经过适航或功能安全认证的飞控产品。默认先在 SITL 中运行。任何真机测试都必须拆桨完成静态检查，并保留遥控器、QGroundControl、地理围栏、失联和返航保护。不要通过关闭 PX4 解锁检查来强行起飞。
 
+## 地面车辆跟踪演示
+
+![ROS 2 跟踪节点录屏，显示目标转弯、遮挡外推、超时停止与重新启用](docs/media/ground-tracking.gif)
+
+这是在 Ubuntu 24.04 和 ROS 2 Jazzy 上部署后录制的 **跟踪节点实测**。车辆位置和速度由脚本合成，轨迹和右侧偏移读自 [tracking_node](infer_track/infer_track/tracking_node.py) 的 ROS 2 输出。画面展示跟踪逻辑，不含相机识别、Gazebo 飞行或实机测试。白框在遮挡时仍沿曲线移动，可以直接看到匀速预测的误差。
+
+[部署工作区](#部署工作区) · [复现地面跟踪录屏](#复现地面跟踪录屏) · [完整 SITL 流程](docs/OPERATIONS.md)
+
 ## 仓库内容
 
 ```text
@@ -41,80 +49,81 @@
 
 板载机历史部署为 Jetson L4T R32.7.3 宿主机上的 Ubuntu 22.04 Docker、ROS 2 Humble 和 Agent v2.4.2。两个配置属于不同运行档案，不要把 Jazzy 与 Humble 的构建产物混用。
 
-## 获取源码与依赖
+## 部署工作区
 
-以下示例假定把本仓库克隆到 ROS 2 工作区的 `src` 中：
-
-```bash
-mkdir -p ~/tracking_ws/src
-cd ~/tracking_ws/src
-git clone https://github.com/OwenQwen/JY-UAV-Cooperative-Tracking.git
-cd ~/tracking_ws
-vcs import src < src/JY-UAV-Cooperative-Tracking/dependencies.repos
-```
-
-`dependencies.repos` 使用精确提交而不是浮动分支，确保 `px4_msgs` 消息定义不会在无人知情时变化。升级 PX4 时，应在独立 Pull Request 中同时更新固件、`px4_msgs`、锁文件和通信验证结果。
-
-安装 ROS 依赖并构建：
+以下流程使用 Ubuntu 24.04、ROS 2 Jazzy Desktop 和 Bash。先安装 ROS 2 并确认 `/opt/ros/jazzy/setup.bash` 存在。只看地面跟踪演示时，完成本节即可，无需 PX4 固件、Gazebo、相机或模型权重。
 
 ```bash
 source /opt/ros/jazzy/setup.bash
+sudo apt update
+sudo apt install git python3-vcstool python3-colcon-common-extensions \
+  python3-rosdep python3-tk python3-pytest
+# 尚未初始化 rosdep 时先运行 sudo rosdep init
+rosdep update
+mkdir -p ~/tracking_ws/src
 cd ~/tracking_ws
+git clone https://github.com/OwenQwen/JY-UAV-Cooperative-Tracking.git src/JY-UAV-Cooperative-Tracking
+vcs import src < src/JY-UAV-Cooperative-Tracking/dependencies.repos
 rosdep install --from-paths src --ignore-src -r -y
 colcon build --symlink-install --packages-up-to \
   infer_track_interfaces infer_track uav_tracking_control
 source install/setup.bash
+ros2 pkg executables infer_track
+ros2 pkg prefix px4_msgs
 ```
 
-视觉节点还需要与当前平台兼容的 PyTorch 和 Ultralytics：
+确认构建汇总中没有失败包，且能看到 `infer_track tracking_node`。如果工作区已有 `px4_msgs`，先核对 [锁定提交](versions.lock.yaml)，避免重复导入同名包。
 
-```bash
-# 先按照桌面GPU或JetPack版本安装正确的PyTorch
-python3 -m pip install -r \
-  src/JY-UAV-Cooperative-Tracking/requirements-vision.txt
-export MODEL_PATH=/absolute/path/to/authorized-model.pt
-```
+## 复现地面跟踪录屏
 
-Jetson 上不要让普通 `pip install torch` 覆盖 NVIDIA/JetPack 对应版本。权重未随仓库发布，原因见 [模型说明](models/README.md)。
-
-## SITL快速启动
-
-可按清单另外拉取归档时使用的 PX4 和 Agent：
-
-```bash
-mkdir -p ~/jy_uav_external
-vcs import ~/jy_uav_external < \
-  ~/tracking_ws/src/JY-UAV-Cooperative-Tracking/simulation.repos
-git -C ~/jy_uav_external/PX4-Autopilot \
-  submodule update --init --recursive
-```
-
-完成 PX4 和 Agent 的上游安装步骤后：
+需要有图形桌面的终端。两个终端分别执行以下环境配置，选用空闲的 ROS 域。演示重映射了全部输入和输出，不启动飞控任务节点。
 
 ```bash
 source /opt/ros/jazzy/setup.bash
 source ~/tracking_ws/install/setup.bash
-export PX4_AUTOPILOT_DIR=~/jy_uav_external/PX4-Autopilot
-export MODEL_PATH=/absolute/path/to/authorized-model.pt
-
-ros2 launch uav_tracking_control simulation_bringup.launch.py \
-  px4_dir:=$PX4_AUTOPILOT_DIR
+export ROS_DOMAIN_ID=81 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 ```
 
-这个 launch 面向 SITL，会启动多个进程。首次复现更建议按照 [运行说明](docs/OPERATIONS.md) 分终端启动，以便定位故障。
+**终端 A** 运行仓库原有跟踪节点。
 
-## 测试
+```bash
+ros2 run infer_track tracking_node --ros-args \
+  -r /tracking_command:=/demo/command \
+  -r /target_positions:=/demo/positions \
+  -r /control_target_offset:=/demo/offset \
+  -r /fmu/out/vehicle_local_position:=/demo/velocity
+```
 
-不依赖真机的核心逻辑测试：
+**终端 B** 启动 [演示窗口](docs/ground_demo.py)。脚本模拟静止的无人机和沿曲线行驶的 1 号车，使用 ROS 时间给观测打戳。窗口中的白框始终表示合成真值，遮挡期间不向节点发送位置。
 
 ```bash
 cd ~/tracking_ws/src/JY-UAV-Cooperative-Tracking
-PYTHONPATH=infer_track python3 -m pytest -q \
-  infer_track/test/test_mission_logic.py \
-  infer_track/test/test_position_filter.py \
-  infer_track/test/test_referee_protocol.py \
-  infer_track/test/test_referee_udp_node.py \
-  infer_track/test/test_tracking_logic.py
+python3 docs/ground_demo.py
+```
+
+| 时间 | 输入变化 | 观察结果 |
+| --- | --- | --- |
+| 0–4 s | 持续送入位置和速度 | 青色为节点输出，默认提前 0.1 s 估计偏移 |
+| 4–7 s | 暂停观测 | 失联约 0.2 s 后按上次速度外推，黄色轨迹逐渐偏离转弯的目标 |
+| 约 7 s | 最后观测已超过 3 s | 节点发送一次 `enable=false`，偏移清零 |
+| 8–9 s | 恢复位置输入 | 控制仍关闭，避免仅因目标重现就恢复输出 |
+| 9–12 s | 重新启用目标 1 | 收到新的有效偏移，青色轨迹继续 |
+
+结束时脚本检查停止消息只出现一次，且前后都有跟踪输出。终端 B 显示 `PASS` 后，在 A 中按 Ctrl+C。再次演示时重启两个进程。若一直等待连接，核对两端的域号和四个重映射参数。预测阶段按输入中断时间着色，消息本身没有 `predicted` 字段。
+
+## 接入 Gazebo、视觉与 PX4
+
+继续阅读 [SITL 部署与分终端操作](docs/OPERATIONS.md)，其中包括固定版本的 PX4、Agent、视觉环境、地面小车和话题验收。请在全新终端运行，避免继承演示用的域号。板载 Jetson 的历史配置见 [版本记录](versions.lock.yaml)。
+
+## 测试
+
+加载上方工作区后，按文件分进程运行核心测试。UDP 测试需要本机回环端口，且要在导入真实 rclpy 前装载测试替身。
+
+```bash
+cd ~/tracking_ws/src/JY-UAV-Cooperative-Tracking
+for file in infer_track/test/test_{mission_logic,position_filter,referee_protocol,referee_udp_node,tracking_logic}.py; do
+  PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 PYTHONPATH="infer_track:$PYTHONPATH" python3 -m pytest -q "$file" || break
+done
 ```
 
 ROS 2 构建和测试：
