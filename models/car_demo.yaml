@@ -1,0 +1,12 @@
+# Stride-16 and stride-32 prediction heads for the overhead car in jiangyin_drone.sdf.
+nc: 1
+backbone:
+  - [-1, 1, Conv, [8, 5, 2]]
+  - [-1, 1, Conv, [16, 3, 2]]
+  - [-1, 1, Conv, [24, 3, 2]]
+  - [-1, 1, Conv, [32, 3, 2]]
+  - [-1, 1, C2f, [48, true]]
+  - [-1, 1, Conv, [64, 3, 2]]
+  - [-1, 1, SPPF, [64, 5]]
+head:
+  - [[4, 6], 1, Detect, [nc]]

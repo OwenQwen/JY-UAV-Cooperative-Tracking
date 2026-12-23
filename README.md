@@ -10,7 +10,7 @@
 
 这是在 Ubuntu 24.04 和 ROS 2 Jazzy 上部署后录制的 **跟踪节点实测**。车辆位置和速度由脚本合成，轨迹和右侧偏移读自 [tracking_node](infer_track/infer_track/tracking_node.py) 的 ROS 2 输出。画面展示跟踪逻辑，不含相机识别、Gazebo 飞行或实机测试。白框在遮挡时仍沿曲线移动，可以直接看到匀速预测的误差。
 
-[部署工作区](#部署工作区) · [复现地面跟踪录屏](#复现地面跟踪录屏) · [完整 SITL 流程](docs/OPERATIONS.md)
+[部署工作区](#部署工作区) · [训练与验证仿真小车识别模型](models/README.md) · [复现地面跟踪录屏](#复现地面跟踪录屏) · [完整 SITL 流程](docs/OPERATIONS.md)
 
 ## 仓库内容
 
@@ -20,7 +20,7 @@
 ├── infer_track_interfaces/      # 裁判通信自定义ROS 2消息
 ├── uav_tracking_control/        # PX4网关、搜索航线和任务控制
 ├── simulation/worlds/           # 原创Gazebo场景
-├── models/                      # 权重发布说明；二进制权重不进入Git历史
+├── models/                      # 仿真小车训练与检测验证脚本、权重说明
 ├── docs/                        # 架构、依赖、操作与GitHub协作说明
 ├── dependencies.repos           # ROS工作区依赖：精确锁定px4_msgs
 ├── simulation.repos             # PX4和XRCE Agent的可复现实验版本
@@ -112,6 +112,8 @@ python3 docs/ground_demo.py
 结束时脚本检查停止消息只出现一次，且前后都有跟踪输出。终端 B 显示 `PASS` 后，在 A 中按 Ctrl+C。再次演示时重启两个进程。若一直等待连接，核对两端的域号和四个重映射参数。预测阶段按输入中断时间着色，消息本身没有 `predicted` 字段。
 
 ## 接入 Gazebo、视觉与 PX4
+
+没有比赛权重时，可以按 [car_01 模型说明](models/README.md) 在本地从头训练，或加载已有演示权重。检测器只学习了江阴场景里的红色车身、蓝色车顶。上方录屏使用合成位置输入，独立于视觉检测。
 
 继续阅读 [SITL 部署与分终端操作](docs/OPERATIONS.md)，其中包括固定版本的 PX4、Agent、视觉环境、地面小车和话题验收。请在全新终端运行，避免继承演示用的域号。板载 Jetson 的历史配置见 [版本记录](versions.lock.yaml)。
 

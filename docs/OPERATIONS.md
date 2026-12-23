@@ -32,7 +32,7 @@ command -v MicroXRCEAgent
 
 ## 2. 安装视觉依赖
 
-仅图像识别需要这一步。使用系统 Python 创建独立环境，让 ROS 的 cv_bridge 保持可见。先按处理器和驱动选择兼容的 PyTorch 与 torchvision，下面以桌面 CPU 为例。Jetson 应沿用 JetPack 匹配的 NVIDIA 软件包。模型须自行取得使用授权，见 [权重说明](../models/README.md)。
+仅图像识别需要这一步。使用系统 Python 创建独立环境，让 ROS 的 cv_bridge 保持可见。先按处理器和驱动选择兼容的 PyTorch 与 torchvision，下面以桌面 CPU 为例。Jetson 应沿用 JetPack 匹配的 NVIDIA 软件包。安装完依赖后，可用 [训练和验证脚本](../models/README.md) 生成江阴场景的单类演示模型。其他模型请自行取得使用授权。
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -85,6 +85,8 @@ ros2 topic hz /world/default/model/x500_mono_cam_down_0/link/camera_link/sensor/
 ```
 
 ## 4. 放入地面小车（可选）
+
+下方使用 Burger 测试小车运动。仓库演示检测器面向江阴场景的红蓝色车辆，不能用 Burger 的检测结果验收该权重。
 
 使用 [仿真启动文件](../uav_tracking_control/launch/simulation_bringup.launch.py) 里的 TurtleBot3 Burger 和出生点。先安装资源，在启动 **B 之前** 加载下方环境，使 Gazebo 能找到网格。若 B 已在运行，先关闭再重启。
 
