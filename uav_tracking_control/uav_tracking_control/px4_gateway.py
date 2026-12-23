@@ -59,6 +59,7 @@ class PX4Gateway(Node):
         q = msg.q  # 四元数数组 [w, x, y, z]
         siny_cosp = 2.0 * (q[0] * q[3] + q[1] * q[2])
         cosy_cosp = 1.0 - 2.0 * (q[1] * q[1] + q[2] * q[2])
+        # 此代码由cjlu的oyld编写于2025
         self.yaw = math.atan2(siny_cosp, cosy_cosp)
 
     def check_connection(self):
