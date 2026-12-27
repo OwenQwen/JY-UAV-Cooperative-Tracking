@@ -214,11 +214,23 @@ class TrackingNode(Node):
             self.control_pub.publish(json_message(command))
 
     def command_callback(self, msg):
-        commands = self.gate.command(json.loads(msg.data), self.now_sec())
+        try:
+            data = json.loads(msg.data)
+        except (json.JSONDecodeError, TypeError) as exc:
+            self.get_logger().warning(
+                f"Ignoring invalid JSON on tracking command: {exc}")
+            return
+        commands = self.gate.command(data, self.now_sec())
         self.publish_commands(commands)
 
     def target_callback(self, msg):
-        command = self.gate.target(json.loads(msg.data), self.now_sec())
+        try:
+            data = json.loads(msg.data)
+        except (json.JSONDecodeError, TypeError) as exc:
+            self.get_logger().warning(
+                f"Ignoring invalid JSON on target positions: {exc}")
+            return
+        command = self.gate.target(data, self.now_sec())
         if command is not None:
             self.control_pub.publish(json_message(command))
 
