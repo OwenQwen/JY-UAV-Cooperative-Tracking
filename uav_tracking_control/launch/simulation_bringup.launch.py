@@ -77,6 +77,7 @@ def generate_launch_description():
     image_bridge = Node(
         package="ros_gz_bridge",
         executable="parameter_bridge",
+        name="image_bridge",
         arguments=[
             "/world/default/model/x500_mono_cam_down_0/link/camera_link/sensor/imager/image"
             "@sensor_msgs/msg/Image@gz.msgs.Image"
@@ -112,10 +113,11 @@ def generate_launch_description():
         output="screen",
     )
 
-     # ---------- 小车速度桥接 ----------
+    # ---------- 小车速度桥接 ----------
     cmd_vel_bridge = Node(
         package="ros_gz_bridge",
         executable="parameter_bridge",
+        name="cmd_vel_bridge",
         arguments=["/cmd_vel@geometry_msgs/msg/Twist@gz.msgs.Twist"],
         output="screen",
     )
