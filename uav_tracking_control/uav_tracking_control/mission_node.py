@@ -9,7 +9,7 @@ import os
 from .search import generate_lawnmower_waypoints
 from .px4_gateway import PX4Gateway
 from std_msgs.msg import String
-from px4_msgs.msg import VehicleCommand
+from px4_msgs.msg import VehicleCommand, VehicleStatus
 
 
 class MissionNode(Node):
@@ -31,7 +31,6 @@ class MissionNode(Node):
         self.offset_cmd = None
 
         # ---------- 起飞相关 ----------
-        self.armed = False
         self.takeoff_complete = False
         self.prestream_start = None
         self.prestream_duration = 2.0
@@ -47,8 +46,6 @@ class MissionNode(Node):
         self.wp_mission_idx = 0
         self.wp_mission_state = {}
         self.wp_hold_start = None
-        self.wp_armed = False
-        self.wp_prestream_start = None
 
         # ---------- 订阅 ----------
         nav_topic = config['topics'].get('navigation_command', '/navigation_command')
@@ -66,6 +63,8 @@ class MissionNode(Node):
 
     # ========== 回调函数 ==========
     def nav_callback(self, msg):
+        if self.gateway.stop_reason is not None:
+            return
         try:
             data = json.loads(msg.data)
             if not isinstance(data, dict) or not isinstance(data.get('command'), str):
@@ -76,6 +75,8 @@ class MissionNode(Node):
             self.get_logger().error(f"Nav parse error: {e}")
 
     def offset_callback(self, msg):
+        if self.gateway.stop_reason is not None:
+            return
         try:
             data = json.loads(msg.data)
             if not isinstance(data, dict) or type(data.get('enable')) is not bool:
@@ -103,25 +104,36 @@ class MissionNode(Node):
 
     # ========== 主控制循环 ==========
     def control_loop(self):
-        # 1. 处理导航命令（仅起飞完成后）
-        if self.nav_cmd is not None and self.takeoff_complete:
-            self.process_nav_command(self.nav_cmd)
-            self.nav_cmd = None
+        # Check before handling queued commands or entering pre-stream.
+        gw = self.gateway
+        if (gw.stop_reason is None and not self.takeoff_complete
+                and gw.arm_requested_at is not None
+                and not (gw.is_armed() and gw.is_offboard())
+                and time.monotonic() - gw.arm_requested_at > gw.timeout):
+            gw.stop_reason = "ARM_TIMEOUT"
+        if gw.stop_reason is not None:
+            if self.task_mode != gw.stop_reason:
+                self.task_mode = gw.stop_reason
+                self.nav_cmd = self.offset_cmd = None
+                self.prestream_start = self.wp_hold_start = None
+                self.takeoff_complete = False
+                self._rtl_requested = False
+                self.get_logger().warn(f"{self.task_mode}: mission stopped; restart required")
+                self.publish_state(self.task_mode)
+            return
 
-        # 2. 如果起飞未完成，执行起飞
         if not self.takeoff_complete:
             self.execute_takeoff()
             return
 
-        # 3. 手动接管检测（仅当已起飞）
-        if self.gateway.status is not None:
-            nav = self.gateway.status.nav_state
-            if nav not in (14, 4, 5, 18):
-                self.get_logger().warn(f"Manual takeover (nav_state={nav})")
-                self.publish_state("MANUAL")
-                return
+        if not gw.is_armed() or not gw.is_offboard():
+            return
 
-        # 4. 执行当前模式
+        if self.nav_cmd is not None:
+            self.process_nav_command(self.nav_cmd)
+            self.nav_cmd = None
+
+        # 执行当前模式
         if self.task_mode == "IDLE":
             self.execute_idle()
         elif self.task_mode == "SEARCHING":
@@ -184,8 +196,6 @@ class MissionNode(Node):
             self.wp_mission_idx = 0
             self.wp_mission_state = {}
             self.wp_hold_start = None
-            self.wp_armed = False
-            self.wp_prestream_start = None
             self.task_mode = "WAYPOINT_MISSION"
             self.get_logger().info("Waypoint mission started")
 
@@ -194,26 +204,23 @@ class MissionNode(Node):
 
     # ========== 起飞 ==========
     def execute_takeoff(self):
-        #print("11111111111111111111111")
+        status = self.gateway.status
+        if self.gateway.stop_reason is not None or not self.gateway.status_is_fresh():
+            self.prestream_start = None
+            return
         altitude = self.takeoff_altitude
-        if not self.armed:
-            if self.gateway.status is None:
-                return
+        if status.arming_state == VehicleStatus.ARMING_STATE_DISARMED:
             if self.prestream_start is None:
-                self.prestream_start = time.time()
+                self.prestream_start = time.monotonic()
             self.gateway.publish_offboard_heartbeat()
             self.gateway.publish_trajectory_setpoint(0.0, 0.0, altitude)
-            self.get_logger().info(f"Pre-stream setpoint: (0, 0, {altitude})")
-            if time.time() - self.prestream_start > self.prestream_duration:
-                self.gateway.request_offboard_mode()
-                self.gateway.arm()
-            if (self.gateway.status.arming_state == 2 and
-                self.gateway.status.nav_state == 14):
-                self.armed = True
-                self.get_logger().info("Armed and Offboard. Starting takeoff.")
-                self.prestream_start = None
+            if time.monotonic() - self.prestream_start > self.prestream_duration:
+                self.gateway.request_takeoff_once()
             return
 
+        if not self.gateway.is_armed() or not self.gateway.is_offboard():
+            return
+        self.prestream_start = None
         pos = self.gateway.local_pos
         if pos is None:
             return
@@ -356,27 +363,13 @@ class MissionNode(Node):
             # 直接发送 RTL 导航命令（VEHICLE_CMD_NAV_RETURN_TO_LAUNCH）
             self.gateway.send_command(VehicleCommand.VEHICLE_CMD_NAV_RETURN_TO_LAUNCH, 0.0, 0.0)
             self._rtl_requested = True
-            self._rtl_start_time = time.time()
+            self._rtl_start_time = time.monotonic()
             self.get_logger().info("RTL command sent (NAV_RETURN_TO_LAUNCH). Waiting for transition.")
 
     def execute_returning(self):
-        if self.gateway.status is None:
-            return
-
-        nav = self.gateway.status.nav_state
-        arming = self.gateway.status.arming_state
-        self.get_logger().info(f"RTL status: nav_state={nav}, arming_state={arming}")
-
-        # 成功进入 RTL 或已上锁 → 完成
-        if nav == 4 or arming == 0:
-            self.get_logger().info("RTL engaged or disarmed. Mission finished.")
-            self.task_mode = "IDLE"
-            self.publish_state("RETURNED")
-            self._rtl_requested = False
-            return
-
+        # The control loop yields to PX4 when it confirms RTL.
         # 超时处理
-        if time.time() - self._rtl_start_time > self.RTL_TIMEOUT:
+        if time.monotonic() - self._rtl_start_time > self.RTL_TIMEOUT:
             self.get_logger().error("RTL timeout! Switching to POSITION mode as fallback.")
             self.gateway.send_command(VehicleCommand.VEHICLE_CMD_DO_SET_MODE, 1.0, 0.0)  # 切到 POSITION
             self.task_mode = "IDLE"
@@ -420,23 +413,9 @@ class MissionNode(Node):
         altitude = -wp.get('altitude', self.config.get('takeoff_altitude', 5.0))
         hold = wp.get('hold', 0.0)
 
-        if not self.wp_armed:
-            if self.gateway.status is None:
-                return
-            if self.wp_prestream_start is None:
-                self.wp_prestream_start = time.time()
-            self.gateway.publish_offboard_heartbeat()
-            self.gateway.publish_trajectory_setpoint(0.0, 0.0, altitude)
-            if time.time() - self.wp_prestream_start > self.prestream_duration:
-                self.gateway.request_offboard_mode()
-                self.gateway.arm()
-            if (self.gateway.status.arming_state == 2 and
-                self.gateway.status.nav_state == 14):
-                self.wp_armed = True
-                self.get_logger().info("WP takeoff: Armed and Offboard")
-                self.wp_prestream_start = None
+        # Waypoints only start after initial takeoff. Never arm from a waypoint.
+        if not self.gateway.is_armed() or not self.gateway.is_offboard():
             return
-
         self.gateway.publish_offboard_heartbeat()
         pos = self.gateway.local_pos
         if pos is None:
@@ -476,21 +455,11 @@ class MissionNode(Node):
         if not hasattr(self, '_wp_land_requested'):
             self.gateway.request_land()
             self._wp_land_requested = True
-        if self.gateway.status is not None:
-            if self.gateway.status.arming_state == 0:
-                self.get_logger().info("WP land complete")
-                self.wp_mission_idx += 1
-                delattr(self, '_wp_land_requested')
 
     def _wp_rtl(self, wp):
         if not hasattr(self, '_wp_rtl_requested'):
             self.gateway.request_rtl()
             self._wp_rtl_requested = True
-        if self.gateway.status is not None:
-            if self.gateway.status.nav_state == 4 or self.gateway.status.arming_state == 0:
-                self.get_logger().info("WP RTL complete")
-                self.wp_mission_idx += 1
-                delattr(self, '_wp_rtl_requested')
 
     def _wp_search(self, wp):
         if 'search_wps' not in self.wp_mission_state:

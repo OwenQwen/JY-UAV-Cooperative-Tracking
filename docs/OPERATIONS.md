@@ -48,6 +48,21 @@ ros2 run infer_track mission_manager
 ros2 run uav_tracking_control mission_node
 ```
 
+### 解锁与任务停止
+
+首次收到上锁状态时，节点可以进入起飞准备。每次运行最多发送一次解锁请求。若在 `lost_connection_timeout`（默认 3 秒）内没有确认解锁且进入 Offboard，任务会停止，状态为 `ARM_TIMEOUT`。状态过期时不会发起解锁。
+
+确认解锁后，一旦收到 PX4 上锁消息，网关会停止发送 Offboard 心跳、目标点和飞控命令。普通起飞、航点起飞与跟踪共用这条规则。已排队的任务会被清除，新指令、状态恢复或外部再次解锁均不会恢复旧任务。可提前订阅 `/tracking/mission_state` 观察以下事件。
+
+| 事件 | 含义 |
+| --- | --- |
+| `DISARMED` / `ARMING_UNKNOWN` | PX4 报告重新上锁，或解锁状态变为未知值 |
+| `RTL_ACTIVE` / `LANDING` | PX4 已进入返航或降落模式，尚不能据此判定已落地 |
+| `OFFBOARD_EXIT` | 飞行器已退出 Offboard，原任务停止输出 |
+| `CONNECTION_LOST` | 已解锁的 Offboard 会话中位置或状态超时，网关请求一次 RTL 后停止输出，实际执行结果需另行确认 |
+
+这些事件只反映节点收到的数据。异常停止后，先检查 PX4 状态和日志、排除原因并确认仿真机已落地上锁。**重新启动节点会开始新的自动起飞流程**，请勿配置自动重启。仅在隔离的 SITL 中验证这些行为。
+
 ## 任务命令
 
 开始搜索目标1：

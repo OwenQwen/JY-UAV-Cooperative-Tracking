@@ -30,3 +30,8 @@ jobs:
         run: |
           PYTHONPATH=infer_track /usr/bin/python3 -m pytest -q \
             infer_track/test/test_{mission_logic,position_filter,referee_protocol,referee_udp_node,tracking_logic}.py
+      - name: Check disarm handling with the built PX4 message package
+        run: |
+          source scripts/env.sh
+          /usr/bin/python3 -c "import px4_msgs.msg"
+          /usr/bin/python3 -m pytest -q uav_tracking_control/test/test_disarm_guard.py
