@@ -46,7 +46,7 @@ echo "$distro" > "$state/distro"
 tmp=$(mktemp -d)
 trap 'rm -f -- "$tmp/ros2.deb" "$tmp/osrf.gpg" "$tmp/gazebo.list"; rmdir "$tmp"' EXIT
 export CMAKE_BUILD_PARALLEL_LEVEL="$jobs"
-extra_packages=()
+extra_packages=(python3-tk)  # GUI for docs/ground_demo.py
 
 install_system
 source "/opt/ros/$distro/setup.bash"

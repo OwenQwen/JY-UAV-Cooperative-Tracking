@@ -2,9 +2,47 @@
 
 在 PX4 SITL 中模拟一架带下视相机的四旋翼，搜索地面车辆、估计目标位置，并根据裁判指令切换跟踪对象。项目来自智能无人系统应用挑战赛，保留了赛后源码和仿真场景。
 
-**第一次运行可以不用 GPU，也不用模型权重。** 先验证 PX4、相机和通信链路，再接入视觉与任务控制。以下步骤仅用于与实机隔离的仿真环境。
+## 地面车辆跟踪演示
+
+![ROS 2 跟踪节点录屏，展示车辆转弯、遮挡预测、超时停止和重新跟踪](docs/media/ground-tracking.gif)
+
+这段 12 秒的录屏来自 Ubuntu 24.04 和 ROS 2 Jazzy。白框表示脚本模拟的车辆位置，青色和黄色轨迹来自 [跟踪节点](infer_track/infer_track/tracking_node.py) 的实际输出。第 4 秒起，车辆被遮挡，黄色轨迹沿最后观测到的速度延伸。约第 7 秒，节点停止输出偏移。第 9 秒重新启用跟踪后，青色轨迹继续。
+
+演示使用合成位置和速度，不涉及相机识别、Gazebo 飞行或实机测试。[单独查看原始录屏](docs/media/ground-tracking.gif)
+
+<details>
+<summary>在本地复现录屏，无需 PX4 固件、Gazebo 或模型权重</summary>
+
+在有图形桌面的 Ubuntu 上克隆仓库，进入仓库根目录，先执行一次 `bash scripts/setup.sh --core`。打开两个终端，均从仓库根目录执行以下命令。示例使用空闲的 ROS 域 81，将演示话题与飞控话题隔离。
+
+```bash
+source scripts/env.sh
+export ROS_DOMAIN_ID=81 ROS_LOCALHOST_ONLY=1
+```
+
+**终端 A** 启动跟踪节点，将输入和输出全部映射到 `/demo`。
+
+```bash
+ros2 run infer_track tracking_node --ros-args \
+  -r /tracking_command:=/demo/command \
+  -r /target_positions:=/demo/positions \
+  -r /control_target_offset:=/demo/offset \
+  -r /fmu/out/vehicle_local_position:=/demo/velocity
+```
+
+**终端 B** 启动[演示窗口](docs/ground_demo.py)。
+
+```bash
+python3 docs/ground_demo.py
+```
+
+脚本会检查停止消息只出现一次，且停止前后都有跟踪输出。看到 `PASS` 后，在终端 A 按 Ctrl+C。后续运行 SITL 时请使用新终端，避免继承演示域号。
+
+</details>
 
 ## 从克隆到看到第一帧
+
+**第一次运行可以不用 GPU，也不用模型权重。** 先验证 PX4、相机和通信链路，再接入视觉与任务控制。以下步骤仅用于与实机隔离的仿真环境。
 
 使用装有 Git 的 Ubuntu 桌面环境，打开干净的 Bash 终端。选一个不含空格的目录，退出 Conda 和其他 ROS 工作区。
 
