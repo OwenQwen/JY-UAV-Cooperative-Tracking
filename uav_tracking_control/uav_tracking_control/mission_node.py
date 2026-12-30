@@ -68,6 +68,8 @@ class MissionNode(Node):
     def nav_callback(self, msg):
         try:
             data = json.loads(msg.data)
+            if not isinstance(data, dict) or not isinstance(data.get('command'), str):
+                raise ValueError("Expected an object with a command string")
             self.nav_cmd = data
             self.get_logger().info(f"Nav cmd: {data.get('command')}")
         except Exception as e:
@@ -76,8 +78,14 @@ class MissionNode(Node):
     def offset_callback(self, msg):
         try:
             data = json.loads(msg.data)
-            self.offset_cmd = data
-            if data.get('enable', False):
+            if not isinstance(data, dict) or type(data.get('enable')) is not bool:
+                raise ValueError("Expected a boolean enable flag")
+            if data['enable']:
+                if type(data.get('target_id')) is not int or not all(
+                        type(data.get(k)) in (int, float) and math.isfinite(data[k])
+                        for k in ('offset_x', 'offset_y')):
+                    raise ValueError("Invalid tracking target or offset")
+                self.offset_cmd = data
                 self.get_logger().info(
                     f"Tracking ON: ID={data['target_id']}, "
                     f"offset=({data['offset_x']}, {data['offset_y']})"
@@ -133,6 +141,11 @@ class MissionNode(Node):
     # ========== 命令处理 ==========
     def process_nav_command(self, cmd):
         command = cmd.get('command')
+        if command in ('start_search', 'switch_target', 'wrong_target'):
+            key = 'target_id' if command == 'start_search' else 'requested_target_id'
+            if type(cmd.get(key)) is not int or cmd[key] not in self.config['target_areas']:
+                self.get_logger().error(f"Unknown target for {command}")
+                return
         if command == 'start_search':
             target_id = cmd.get('target_id')
             if target_id is None:

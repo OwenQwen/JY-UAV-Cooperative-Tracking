@@ -16,7 +16,7 @@
 
 import pytest
 
-from infer_track.tracking_node import TrackingGate
+from infer_track.tracking_gate import TrackingGate
 
 
 def target(

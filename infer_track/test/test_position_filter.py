@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from infer_track.ROS2_coordinate_transform import (
+from infer_track.position_filter import (
     EARTH_R,
     TargetPositionFilter,
 )

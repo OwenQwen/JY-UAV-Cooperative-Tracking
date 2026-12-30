@@ -7,7 +7,6 @@
   <maintainer email="198208059+OwenQwen@users.noreply.github.com">JL_tracking</maintainer>
   <license>Apache-2.0</license>
 
-  <buildtool_depend>ament_python</buildtool_depend>
 
   <depend>rclpy</depend>
   <depend>geometry_msgs</depend>

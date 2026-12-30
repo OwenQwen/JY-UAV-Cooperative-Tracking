@@ -49,3 +49,6 @@ secrets/
 
 # Local external checkouts
 external/
+
+# Ubuntu bootstrap state
+/.uav/

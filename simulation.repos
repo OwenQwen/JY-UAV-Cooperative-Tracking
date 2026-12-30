@@ -7,3 +7,7 @@ repositories:
     type: git
     url: https://github.com/eProsima/Micro-XRCE-DDS-Agent.git
     version: 73622810d984349b80bbac0ef55fc0b694d62222
+  turtlebot3_simulations:
+    type: git
+    url: https://github.com/ROBOTIS-GIT/turtlebot3_simulations.git
+    version: 45633014a14e8f438495b532a723e4ad45cbbd31

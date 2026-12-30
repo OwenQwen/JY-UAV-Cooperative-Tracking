@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""一键启动仿真环境：PX4 SITL、Gazebo、图像桥接、识别、跟踪、任务控制等所有节点."""
+"""Start SITL. Vision and auto-takeoff require separate explicit opt-ins."""
 
 import os
 from ament_index_python.packages import get_package_share_directory
@@ -10,11 +10,20 @@ from launch.actions import (
     SetEnvironmentVariable,
     TimerAction,
 )
+from launch.conditions import IfCondition
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 
 
 def generate_launch_description():
+    vision_arg = DeclareLaunchArgument(
+        "vision", default_value="false", description="Enable YOLO and tracking (requires MODEL_PATH)"
+    )
+    control_arg = DeclareLaunchArgument(
+        "control", default_value="false", description="SITL only: start automatic takeoff and mission"
+    )
+    vision = IfCondition(LaunchConfiguration("vision"))
+    control = IfCondition(LaunchConfiguration("control"))
     px4_dir_arg = DeclareLaunchArgument(
         "px4_dir",
         default_value=EnvironmentVariable(
@@ -27,21 +36,23 @@ def generate_launch_description():
 
     # ---------- 环境变量 ----------
     # 为 PX4 和小车生成设置 Gazebo 资源路径
-    turtlebot3_description = get_package_share_directory(
-        "turtlebot3_description")
-    turtlebot3_gazebo = get_package_share_directory("turtlebot3_gazebo")
-    turtlebot3_paths = os.pathsep.join((
-        turtlebot3_description,
-        os.path.join(turtlebot3_gazebo, "models"),
-    ))
-    existing_gz_path = os.environ.get("GZ_SIM_RESOURCE_PATH", "")
-    new_gz_path = f"{turtlebot3_paths}:{existing_gz_path}" if existing_gz_path else turtlebot3_paths
+    models = os.getenv("JY_TURTLEBOT_MODELS")
+    if not models:
+        models = os.path.join(get_package_share_directory("turtlebot3_gazebo"), "models")
+    burger = os.path.join(models, "turtlebot3_burger", "model.sdf")
+    if not os.path.isfile(burger):
+        raise RuntimeError("Missing TurtleBot3 model. Run scripts/setup.sh and source scripts/env.sh")
+    existing = os.environ.get("GZ_SIM_RESOURCE_PATH", "")
+    new_gz_path = os.pathsep.join(filter(None, [models, existing]))
     set_gz_path = SetEnvironmentVariable("GZ_SIM_RESOURCE_PATH", new_gz_path)
 
     # ---------- 启动 PX4 SITL ----------
     px4_sitl = ExecuteProcess(
-        cmd=["make", "px4_sitl", "gz_x500_mono_cam_down", "-d"],
+        cmd=["make", "px4_sitl", "gz_x500_mono_cam_down"],
         cwd=px4_dir,
+        additional_env={"PATH": os.pathsep.join(filter(None, [
+            os.getenv("JY_PX4_BIN"), os.environ["PATH"]
+        ]))},
         output="screen",
         emulate_tty=True,
     )
@@ -58,12 +69,7 @@ def generate_launch_description():
         cmd=[
             "ros2", "run", "ros_gz_sim", "create",
             "-world", "default",
-            "-file", os.path.join(
-                turtlebot3_gazebo,
-                "models",
-                "turtlebot3_burger",
-                "model.sdf",
-            ),
+            "-file", burger,
             "-name", "turtlebot3_burger",
             "-x", "2.0",
             "-y", "0.0",
@@ -89,6 +95,7 @@ def generate_launch_description():
     sim_recognition = Node(
         package="infer_track",
         executable="sim_recognition_node",
+        condition=vision,
         output="screen",
     )
 
@@ -96,6 +103,7 @@ def generate_launch_description():
     udp_yolo = Node(
         package="infer_track",
         executable="udp_yolo",
+        condition=vision,
         output="screen",
     )
 
@@ -103,6 +111,7 @@ def generate_launch_description():
     coordinate_transform = Node(
         package="infer_track",
         executable="coordinate_transform",
+        condition=vision,
         output="screen",
     )
 
@@ -110,6 +119,7 @@ def generate_launch_description():
     tracking_node = Node(
         package="infer_track",
         executable="tracking_node",
+        condition=vision,
         output="screen",
     )
 
@@ -126,6 +136,7 @@ def generate_launch_description():
     referee_udp_node = Node(
         package="infer_track",
         executable="referee_udp_node",
+        condition=control,
         output="screen",
     )
 
@@ -133,22 +144,22 @@ def generate_launch_description():
     mission_manager = Node(
         package="infer_track",
         executable="mission_manager",
+        condition=control,
         output="screen",
     )
 
     mission_node = Node(
         package="uav_tracking_control",
         executable="mission_node",
-        parameters=[os.path.join(
-            get_package_share_directory("uav_tracking_control"),
-            "config",
-            "mission.yaml",
-        )],
+        # mission_node reads its own plain YAML, not a ROS parameter file.
+        condition=control,
         output="screen",
     )
 
     # 返回启动描述（PX4 和 MicroXRCEAgent 先启动，其余节点随后启动）
     return LaunchDescription([
+        vision_arg,
+        control_arg,
         px4_dir_arg,
         set_gz_path,
         px4_sitl,
