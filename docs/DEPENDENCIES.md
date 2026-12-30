@@ -1,5 +1,7 @@
 # 依赖管理
 
+推荐使用 [自动安装](../README.md)。下文的 vcs 命令用于手工部署，和自动工作区分开使用。仿真额外检出 [TurtleBot3 模型](../simulation.repos)，仅通过资源目录加载，不编译其 ROS 包，避免把 Humble 的默认 Gazebo 依赖带入 Harmonic 环境。
+
 ## 原则
 
 本仓库只维护团队原创代码。第三方项目不复制、不改名成原创目录，也不把它们的完整 Git 历史再次上传。依赖通过上游 URL、分支/标签和精确提交记录。
@@ -51,7 +53,7 @@ vcs import ~/tracking_ws/src < dependencies.repos
 
 ## Python和Jetson
 
-桌面端可使用 `requirements-vision.txt` 安装 Ultralytics，但 PyTorch 必须先按CUDA/JetPack版本安装。Jetson宿主机和桌面端通常不能共享同一个 Python wheel 或 Docker镜像。
+桌面 x86_64 可用 `bash scripts/setup.sh --vision` 在专用环境安装默认 PyTorch 和 Ultralytics。必须使用特定 CUDA 版本时，请先按平台要求安装匹配的 PyTorch。Jetson宿主机和桌面端通常不能共享同一个 Python wheel 或 Docker镜像。
 
 归档没有保留 `pip freeze`，因此没有伪造 PyTorch、OpenCV、Ultralytics 的精确版本。下次在可运行机器上执行并提交锁定结果：
 

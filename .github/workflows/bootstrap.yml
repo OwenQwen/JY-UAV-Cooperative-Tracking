@@ -1,0 +1,32 @@
+name: Ubuntu bootstrap
+on:
+  push:
+    branches: [main, fix/ubuntu-bootstrap]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell entry points and platform selection
+        run: bash scripts/test_setup.sh
+      - name: Build ROS packages from a clean checkout
+        run: bash scripts/setup.sh --core
+      - name: Check installed packages
+        run: |
+          source scripts/env.sh
+          ros2 pkg prefix px4_msgs
+          ros2 pkg executables infer_track
+          ros2 pkg executables uav_tracking_control
+      - name: Run logic and UDP tests
+        run: |
+          PYTHONPATH=infer_track /usr/bin/python3 -m pytest -q \
+            infer_track/test/test_{mission_logic,position_filter,referee_protocol,referee_udp_node,tracking_logic}.py

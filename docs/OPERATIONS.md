@@ -4,14 +4,10 @@
 
 ## 分终端启动
 
-先构建并加载工作区：
+在仓库根目录运行一次 `bash scripts/setup.sh --vision`。每个新终端从仓库根目录执行以下命令。如已运行 `scripts/sim.sh`，请先关闭原仿真，避免启动第二个 Agent 或 PX4。
 
 ```bash
-cd ~/tracking_ws
-source /opt/ros/jazzy/setup.bash
-colcon build --symlink-install --packages-up-to \
-  infer_track_interfaces infer_track uav_tracking_control
-source install/setup.bash
+source scripts/env.sh
 export MODEL_PATH=/absolute/path/to/authorized-model.pt
 ```
 
@@ -19,7 +15,7 @@ export MODEL_PATH=/absolute/path/to/authorized-model.pt
 
 ```bash
 cd "$PX4_AUTOPILOT_DIR"
-make px4_sitl gz_x500_mono_cam_down -d
+PATH="$JY_PX4_BIN:$PATH" make px4_sitl gz_x500_mono_cam_down
 ```
 
 终端2，DDS Agent：
@@ -31,7 +27,6 @@ MicroXRCEAgent udp4 -p 8888
 终端3，Gazebo图像桥：
 
 ```bash
-source /opt/ros/jazzy/setup.bash
 ros2 run ros_gz_bridge parameter_bridge \
   '/world/default/model/x500_mono_cam_down_0/link/camera_link/sensor/imager/image@sensor_msgs/msg/Image@gz.msgs.Image'
 ```
@@ -39,7 +34,6 @@ ros2 run ros_gz_bridge parameter_bridge \
 终端4至9，业务节点：
 
 ```bash
-source ~/tracking_ws/install/setup.bash
 ros2 run infer_track sim_recognition_node
 ros2 run infer_track udp_yolo
 ros2 run infer_track coordinate_transform
@@ -48,7 +42,7 @@ ros2 run infer_track referee_udp_node
 ros2 run infer_track mission_manager
 ```
 
-每个 `ros2 run` 应在独立终端执行。最后启动飞行任务节点：
+每个 `ros2 run` 应在独立终端执行。**下一步会自动请求解锁和起飞，仅限隔离 SITL。** 确认无实机和其他控制发布者后再启动。
 
 ```bash
 ros2 run uav_tracking_control mission_node
